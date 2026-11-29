@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 from ci_summary import policy
-from compatibility import PHASES, assess, profile, save
+from compatibility import PHASES, assess, profile, save, summary
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +60,37 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(4, len(result['runnerStop']['incomplete']))
         self.assertEqual(0, policy(result, False))
         self.assertEqual(1, policy(result, True))
+        self.assertIn('Required compatibility checks passed.', summary(result))
+        self.assertIn('Cooperative stop did not complete in 4 of 4 probes (diagnostic only).', summary(result))
+
+    def test_ci_summary_reports_timeouts_and_selected_policy(self):
+        for row in self.stops:
+            if '-VSTest-' in row['name']:
+                row['vstestCancellation'] = {'TimedOut': True}
+            else:
+                row['process'] = {'timedOut': True}
+
+        report = self.work / 'results.json'
+        result = self.result()
+        result['strictStopRequired'] = False
+        save(report, result)
+        for required, expected_exit, mode in [('false', 0, 'diagnostic only'), ('true', 1, 'required')]:
+            with self.subTest(required=required):
+                output = self.work / ('summary-' + required + '.md')
+                completed = subprocess.run([sys.executable, str(ROOT / 'ci_summary.py'), '--results', str(report),
+                                            '--summary', str(output), '--require-stop', required],
+                                           capture_output=True, text=True)
+                self.assertEqual(expected_exit, completed.returncode, completed.stderr)
+                text = output.read_text()
+                self.assertIn('Required compatibility checks passed.', text)
+                self.assertIn(f'Cooperative stop timed out in 4 of 4 probes ({mode}).', text)
+                self.assertIn('baseline-net10.0-VSTest-runner-stop', text)
+
+    def test_mixed_stop_outcomes_identify_the_timeout_subset(self):
+        self.stops[0]['observations'] = dict.fromkeys(PHASES, 1)
+        self.stops[1]['process'] = {'timedOut': True}
+        self.assertIn('Cooperative stop did not complete in 3 of 4 probes, including 1 that timed out (diagnostic only).',
+                      summary(self.result()))
 
     def test_complete_stop_evidence_passes_both_policies(self):
         for row in self.stops:
@@ -67,12 +98,15 @@ class ReportingTests(unittest.TestCase):
         result = self.result()
         self.assertTrue(result['runnerStop']['passed'])
         self.assertEqual(0, policy(result, True))
+        result['strictStopRequired'] = True
+        self.assertIn('Cooperative stop completed in 4 of 4 probes (required).', summary(result))
 
     def test_ordinary_selection_failure_fails_compatibility(self):
         self.filters[0]['selectedExactlyOnePassingTest'] = False
         result = self.result()
         self.assertFalse(result['contracts']['passed'])
         self.assertEqual(1, policy(result, False))
+        self.assertIn('Required compatibility checks failed.', summary(result))
 
     def test_escaped_filter_failure_fails_compatibility(self):
         self.escaped[0]['process']['exit'] = 1

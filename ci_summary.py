@@ -29,8 +29,9 @@ def main():
     args = parser.parse_args()
     try:
         result = json.loads(args.results.read_text(encoding='utf-8'))
-        code = policy(result, args.require_stop == 'true')
-        text = summary(result) + '\nStrict cooperative-stop requirement: ' + args.require_stop + '\n'
+        strict_stop = args.require_stop == 'true'
+        code = policy(result, strict_stop)
+        text = summary(result, strict_stop=strict_stop)
         if code == 2:
             text = '# Infrastructure verification FAILED\n\n' + text
     except Exception as error:
