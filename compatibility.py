@@ -97,14 +97,37 @@ def assess(work, selected):
             'runnerStop': {'passed': not missing, 'incomplete': missing, 'observations': stops}, 'actualRuntimes': runtime_rows}
 
 
-def summary(result):
-    """Produce a human-readable CI summary which explicitly names incomplete stop behavior."""
+def summary(result, strict_stop=None):
+    """Report which checks are required and distinguish timeouts from other incomplete stops."""
+    if strict_stop is None:
+        strict_stop = result.get('strictStopRequired', False)
+
+    stop = result['runnerStop']
+    probes = stop['observations']
+    incomplete = stop['incomplete']
+    incomplete_names = set(incomplete)
+    timed_out = sum(probe['name'] in incomplete_names
+                    and (probe.get('process', {}).get('timedOut', False)
+                         or (probe.get('vstestCancellation') or {}).get('TimedOut', False))
+                    for probe in probes)
+
+    if not incomplete:
+        outcome = f'completed in {len(probes)} of {len(probes)} probes'
+    elif timed_out == len(incomplete):
+        outcome = f'timed out in {timed_out} of {len(probes)} probes'
+    else:
+        outcome = f'did not complete in {len(incomplete)} of {len(probes)} probes'
+        if timed_out:
+            outcome += f', including {timed_out} that timed out'
+
+    compatibility = 'passed' if result['contracts']['passed'] else 'failed'
+    stop_mode = 'required' if strict_stop else 'diagnostic only'
     lines = ['# Adapter compatibility: ' + result['profile'], '',
-             'Compatibility checks: **' + ('passed' if result['contracts']['passed'] else 'FAILED') + '**', '',
-             'Cooperative runner stop: **' + ('passed' if result['runnerStop']['passed'] else 'INCOMPLETE') + '**', '',
-             'These statuses are independent. A compatibility pass does not establish complete runner cancellation.', '',
+             f'**Required compatibility checks {compatibility}.**', '',
+             f'**Cooperative stop {outcome} ({stop_mode}).**', '',
+             'A completed stop records the cancellation callback, the test\'s finally block, and teardown.', '',
              '| Target | Framework | Actual runtime |', '| --- | --- | --- |']
     lines.extend('| ' + row['target'] + ' | ' + row['framework'] + ' | ' + row['runtime'] + ' |' for row in result['actualRuntimes'])
-    if result['runnerStop']['incomplete']:
-        lines += ['', 'Incomplete stop observations:'] + ['- `' + name + '`' for name in result['runnerStop']['incomplete']]
+    if incomplete:
+        lines += ['', 'Incomplete stop observations:'] + ['- `' + name + '`' for name in incomplete]
     return '\n'.join(lines) + '\n'

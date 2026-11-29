@@ -36,8 +36,9 @@ case and explicit cancellation cases. The runner checks their expected results.
   per-test cancellation controls, exact target runtime, and complete evidence.
   A failure makes the run fail.
 - **Cooperative runner stop:** actual started/token-callback/finally/teardown
-  observations. The historical profile has an unresolved stop gap. It is recorded
-  as **INCOMPLETE**, not converted into a passing product check.
+  observations. Each platform job reports how many stop probes timed out or
+  lacked complete evidence, and whether the result is required for the job to
+  pass. The historical profile reports timeouts as a diagnostic by default.
 
 The default command gates compatibility and reports stop observations. To require
 complete cooperative stop as well:
